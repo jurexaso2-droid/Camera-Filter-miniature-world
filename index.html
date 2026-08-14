@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Miniature World Camera</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; color: white; font-family: Arial; text-align: center; }
+
+ .container { position: relative; max-width: 800px; margin: 0 auto; }
+
+  video, canvas {
+    width: 100%;
+    max-width: 800px;
+    border-radius: 10px;
+    filter: saturate(1.4) contrast(1.1); /* mas vibrant para mukhang toy */
+  }
+
+  /* TILT-SHIFT EFFECT: blur top and bottom */
+ .tilt-shift {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    background:
+      linear-gradient(to bottom, rgba(0,0,0,0.8) 0%, transparent 25%),
+      linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 25%);
+    backdrop-filter: blur(8px);
+    mask: linear-gradient(to bottom, black 0%, transparent 25%, transparent 75%, black 100%);
+    -webkit-mask: linear-gradient(to bottom, black 0%, transparent 25%, transparent 75%, black 100%);
+  }
+
+ .controls {
+    margin: 20px;
+    display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
+  }
+  button {
+    background: #1877f2; color: white; border: none; padding: 12px 25px;
+    border-radius: 8px; font-size: 16px; cursor: pointer;
+  }
+  button:hover { background: #0d65d9; }
+  button.recording { background: red; }
+  #status { margin-top: 10px; color: #aaa; }
+</style>
+</head>
+<body>
+
+<h1>📷 Miniature World Camera</h1>
+
+<div class="container">
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas" style="display:none;"></canvas>
+  <div class="tilt-shift"></div> <!-- Ito yung blur sa taas/baba -->
+</div>
+
+<div class="controls">
+  <button id="startBtn">Start Camera</button>
+  <button id="recordBtn" disabled>🔴 Record</button>
+  <button id="downloadBtn" style="display:none;">⬇️ Download</button>
+</div>
+<p id="status">Click "Start Camera" first</p>
+
+<script>
+let stream;
+let recorder;
+let chunks = [];
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const status = document.getElementById('status');
+
+// 1. START CAMERA
+document.getElementById('startBtn').onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' }, // back camera sa phone
+      audio: true
+    });
+    video.srcObject = stream;
+    document.getElementById('recordBtn').disabled = false;
+    status.innerText = 'Camera Ready! Click Record';
+  } catch(err) {
+    status.innerText = 'Error: ' + err.message;
+  }
+};
+
+// 2. RECORD WITH FILTER
+document.getElementById('recordBtn').onclick = () => {
+  if(recorder && recorder.state === 'recording') {
+    recorder.stop();
+    document.getElementById('recordBtn').innerText = '🔴 Record';
+    document.getElementById('recordBtn').classList.remove('recording');
+    status.innerText = 'Processing...';
+    return;
+  }
+
+  chunks = [];
+  // Gagamit tayo ng canvas para ma-record yung may filter
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+
+  const canvasStream = canvas.captureStream(30); // 30fps
+  const audioTracks = stream.getAudioTracks();
+  if(audioTracks.length > 0) {
+    canvasStream.addTrack(audioTracks[0]); // add mic audio
+  }
+
+  recorder = new MediaRecorder(canvasStream, { mimeType: 'video/webm' });
+
+  recorder.ondataavailable = e => chunks.push(e.data);
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type: 'video/webm' });
+    window.recordedVideo = URL.createObjectURL(blob);
+    document.getElementById('downloadBtn').style.display = 'inline-block';
+    status.innerText = 'Recording Done! Click Download';
+  };
+
+  recorder.start();
+  document.getElementById('recordBtn').innerText = '⏹️ Stop';
+  document.getElementById('recordBtn').classList.add('recording');
+  status.innerText = 'Recording...';
+
+  // Loop para i-draw yung video + filter sa canvas
+  function draw() {
+    if(recorder.state!== 'recording') return;
+    ctx.filter = 'saturate(1.4) contrast(1.1)'; // vibrant toy colors
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    // Manual blur sa top and bottom para sure na ma-record
+    ctx.filter = 'blur(12px)';
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height * 0.25, 0, 0, canvas.width, canvas.height * 0.25);
+    ctx.drawImage(video, 0, canvas.height * 0.75, canvas.width, canvas.height * 0.25, 0, canvas.height * 0.75, canvas.width, canvas.height * 0.25);
+
+    requestAnimationFrame(draw);
+  }
+  draw();
+};
+
+// 3. DOWNLOAD
+document.getElementById('downloadBtn').onclick = () => {
+  const a = document.createElement('a');
+  a.href = window.recordedVideo;
+  a.download = 'miniature-video.webm';
+  a.click();
+};
+</script>
+
+</body>
+  </html>
